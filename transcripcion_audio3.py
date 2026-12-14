@@ -1,160 +1,141 @@
-import speech_recognition as sr
-import time
-import os
+"""
+Orquestador de Captura Anti-Ruido de Plaza y Resolución de Respuesta (`transcripcion_audio3.py`).
+
+Flujo optimizado de una sola pasada:
+1. Captura la pregunta del visitante filtrando ruido de plaza (120-3800 Hz + VAD espectral de cercanía
+   + reducción espectral `noisereduce` en `audio_plaza_filter.py`).
+2. Transcribe con Whisper + vocabulario local (si `GROQ_API_KEY` está configurada) o Google Speech (`es-VE`).
+3. Evalúa en UNA SOLA BÚSQUEDA el comando, tasa BCV/Euro o mejor video `.mp4` mediante el motor
+   fonético y difuso de `datos_sqlite.py`.
+4. Si no corresponde a ningún video local pero es una consulta abierta válida, delega el texto a Gemini.
+"""
+
+import logging
 import re
+from typing import Callable, Optional
 
-#from datos_sqlite import respuesta_inteligente, encontrar_categoria_por_similitud_mejorada
-from datos_sqlite import respuesta_inteligente, encontrar_categoria_por_similitud_mejorada
+from audio_plaza_filter import capture_near_field_utterance, transcribe_clean_wav
+from datos_sqlite import (
+    detectar_comando_o_tasa,
+    encontrar_categoria_por_similitud_mejorada,
+    normalize_query,
+    obtener_ruta_video,
+)
+from dolar import obtener_tasa_dolar, obtener_tasa_eur
 from rutas import get_video_path
-from dolar import obtener_tasa_dolar, obtener_tasa_eur 
 
-def es_pregunta_valida(texto):
-    """
-    Verifica si el texto de la transcripción es una pregunta o una frase
-    que requiere una respuesta, basándose en la longitud y la puntuación.
-    """
-    # Eliminar espacios en blanco al inicio y final
-    texto = texto.strip()
-    
-    # Lista de palabras o frases comunes que indican una pregunta
-    palabras_pregunta = [
-        "qué", "quién es", "cómo se", "cuándo fue", "dónde", "por qué", 
-        "cuál es", "cuánto", "me puedes", "¿", "?, cuáles, cuentame", "sabes sobre", "que sabes", "hablame sobre"
-    ]
-    
-    # Comprobar si la frase es lo suficientemente larga
-    if len(texto.split()) < 3:
+logger = logging.getLogger(__name__)
+
+PREGUNTA_CUES = (
+    "que", "quien", "quienes", "como", "cuando", "donde", "por que", "porque",
+    "cual", "cuales", "cuanto", "cuantos", "me puedes", "podrias", "cuentame",
+    "hablame", "explicame", "dime", "sabes", "historia de", "biografia de",
+)
+
+
+def es_pregunta_valida(texto: str) -> bool:
+    """Verifica si la frase transcrita amerita consulta abierta a Gemini cuando no hay video local."""
+    clean = (texto or "").strip()
+    if len(clean.split()) < 3:
         return False
-
-    # Comprobar si termina con un signo de interrogación
-    if texto.endswith('?'):
+    if clean.endswith("?"):
         return True
-    
-    # Comprobar si contiene una palabra clave de pregunta
-    for palabra in palabras_pregunta:
-        if re.search(r'\b' + re.escape(palabra) + r'\b', texto.lower()):
-            return True
 
+    norm = normalize_query(clean)
+    for cue in PREGUNTA_CUES:
+        if re.search(r"\b" + re.escape(cue) + r"\b", norm):
+            return True
     return False
 
-def capturar_y_transcribir(video_queue=None):
+
+def resolver_texto_transcrito(texto: str) -> str:
     """
-    Captura audio, transcribe en tiempo real y verifica palabras clave.
-    Si se detecta una palabra clave, detiene la captura y procesa la respuesta.
+    Dado un texto transcrito, devuelve en una sola pasada:
+    - 'cerrar'
+    - 'DOLAR::<mensaje>'
+    - ruta absoluta de un video .mp4 (si hay match fonético/difuso o comando de saludo/despedida)
+    - el texto de la pregunta (si es pregunta abierta para Gemini)
+    - ruta de 'sinrespuesta.mp4' en caso contrario
     """
-    global LISTENING, AUDIO_BUFFER, TRANSCRIPTION
-    respuesta = None
-    r = sr.Recognizer() 
-    
-    # Aumentar umbral de pausa para evitar cortes si el usuario hace pausas cortas.
-    r.pause_threshold = 1.2
-    r.non_speaking_duration = 1.0
-    # Aumentar la energía necesaria para que se considere voz (si hay ruido).
-    # Este valor debe ser ajustado en pruebas. Un valor entre 500 y 1000 puede ser un buen inicio.
-    r.energy_threshold = 600
-    AUDIO_BUFFER = []
-    TRANSCRIPTION = ""
-    LISTENING = True
-    tiempo_inicio = time.time()  # Registrar el tiempo de inicio
-    tiempo_limite = 30 # Tiempo límite en segundos 
+    clean = (texto or "").strip()
+    if not clean:
+        return get_video_path("sinrespuesta.mp4")
 
-    print("Iniciando captura y transcripción de audio...")
-    with sr.Microphone() as source:
-        # **PASO 1: Calibración obligatoria para limpieza**
-        #print("Calibrando micrófono (1 segundo) para ruido ambiente...")
-        #try:
-        #    r.adjust_for_ambient_noise(source)
-        #    print("Calibración completa.")
-        #except Exception as e:
-        #    print(f"Error durante la calibración: {e}. Usando configuración por defecto.")
+    # 1. Comandos directos, tasas, despedida, saludo corto o filtro de groserías
+    special = detectar_comando_o_tasa(clean)
+    if special == "cerrar":
+        return "cerrar"
+    if special == "tasa_dolar":
+        tasa = obtener_tasa_dolar()
+        if tasa is not None:
+            return f"DOLAR::La tasa oficial del dólar BCV hoy es {tasa:.2f} Bs."
+        return "DOLAR::No fue posible consultar la tasa del dólar en este momento."
+    if special == "tasa_euro":
+        tasa = obtener_tasa_eur()
+        if tasa is not None:
+            return f"DOLAR::La tasa oficial del euro hoy es {tasa:.2f} Bs."
+        return "DOLAR::No fue posible consultar la tasa del euro en este momento."
+    if special and special.lower().endswith(".mp4"):
+        return special
 
-        while LISTENING:
-            try:
-                tiempo_actual = time.time()
-                if tiempo_actual - tiempo_inicio > tiempo_limite:
-                    print("Tiempo límite alcanzado sin detectar palabras clave. Finalizando interacción.")
-                    LISTENING = False
-                    if video_queue:
-                        SIN_RESPUESTA_VIDEO = get_video_path("sinrespuesta.mp4")
-                        video_queue.put(SIN_RESPUESTA_VIDEO)
-                    return
+    # 2. Búsqueda fonética + RapidFuzz sobre los 134 videos .mp4
+    categoria, subcategoria = encontrar_categoria_por_similitud_mejorada(clean)
+    if categoria and subcategoria:
+        return obtener_ruta_video(categoria, subcategoria)
 
-                print("Escuchando...")
-                #audio_data = r.record(source, duration=4)
-                audio_data = r.listen(source,  phrase_time_limit=10)
-                AUDIO_BUFFER.append(audio_data)
+    # 3. Consulta abierta a Gemini si tiene estructura de pregunta o solicitud cultural
+    if es_pregunta_valida(clean):
+        return clean
 
-                if audio_data is None or len(audio_data.frame_data) == 0:
-                    print("No se detectó sonido en el segmento.")
-                    continue
+    return get_video_path("sinrespuesta.mp4")
 
-                try:
-                    text = r.recognize_google(audio_data, language='es-VE')
-                    TRANSCRIPTION += text + " "
-                    
-                    palabras = TRANSCRIPTION.split()
-                    #if len(palabras) > 25:
-                    #    TRANSCRIPTION = " ".join(palabras[-25:])
-                    print(f"Transcripción parcial: {TRANSCRIPTION}")
 
-                    if len(palabras) > 1:
-                        categoria, subcategoria = encontrar_categoria_por_similitud_mejorada(TRANSCRIPTION)
-                        
-                        if categoria and subcategoria:
-                            print(f"Palabra clave detectada: '{subcategoria}'. Deteniendo la escucha.")
-                            LISTENING = False
-                            break 
+def capturar_y_transcribir(video_queue=None, status_callback: Optional[Callable[[str], None]] = None):
+    """
+    Captura la voz del visitante filtrando el ruido externo de la plaza y deposita
+    la acción resultante en `video_queue`.
+    """
+    print("Iniciando captura con filtro anti-ruido de plaza...")
+    max_attempts = 2
+    sin_respuesta_video = get_video_path("sinrespuesta.mp4")
 
-                        # AHORA APLICAMOS LA LÓGICA DE VALIDACIÓN DE PREGUNTA
-                        elif es_pregunta_valida(TRANSCRIPTION.lower()): 
-                            print("Transcripción validada como pregunta. Pasando a Gemini.") 
-                            LISTENING = False 
-                            #video_ia = get_video_path('IA.mp4') 
-                            #if video_queue: 
-                            #    video_queue.put(video_ia) 
-                            respuesta = TRANSCRIPTION.lower()
-                            break
-                        else:
-                            print("Transcripción no es una pregunta. Volviendo a escuchar.")
-                            TRANSCRIPTION = ''
-                            continue
-                    else:
-                        TRANSCRIPTION = ''
-                        continue
-                except sr.UnknownValueError:
-                    print("No se pudo entender el audio en un segmento.")
-                except sr.RequestError as e:
-                    print(f"Error al solicitar resultados de Google Speech Recognition: {e}")
-                    break
-            except sr.WaitTimeoutError:
-                print("Excedió el límite de tiempo sin detectar sonido.")
-                LISTENING = False
-                if video_queue:
-                    SIN_RESPUESTA_VIDEO = get_video_path("sinrespuesta.mp4")
-                    return video_queue.put(SIN_RESPUESTA_VIDEO)
-            except Exception as e:
-                print(f"Error al capturar audio: {e}")
-                LISTENING = False
-                break
+    for attempt in range(max_attempts):
+        wav_bytes, status = capture_near_field_utterance(
+            total_timeout_sec=22.0 if attempt == 0 else 10.0,
+            max_phrase_sec=11.0,
+            silence_end_sec=1.15,
+            on_status=status_callback,
+        )
 
-    print(f"\nTranscripción final: {TRANSCRIPTION}")
-    
-    if respuesta:
-        if video_queue:  
-            video_queue.put(respuesta)
-            print('Enviando respuesta')
-    elif categoria == 'tasa_dolar' or categoria == 'tasa_euro':
-        if categoria == 'tasa_dolar': 
-            tasa_dolar = str(obtener_tasa_dolar()) 
-            if video_queue: 
-                video_queue.put(f"DOLAR::{tasa_dolar}.BS") 
-        else: 
-            tasa_euro = str(obtener_tasa_eur()) 
-            if video_queue: 
-                video_queue.put(f"DOLAR::{tasa_euro}.BS")  
+        if status == "timeout" or not wav_bytes:
+            print("Tiempo límite alcanzado sin detectar voz cercana frente al kiosco.")
+            if video_queue:
+                video_queue.put(sin_respuesta_video)
+            return
 
-    else:
-        ruta_video = respuesta_inteligente(TRANSCRIPTION.lower())
+        if status == "error":
+            logger.error("Error accediendo al micrófono.")
+            if video_queue:
+                video_queue.put(sin_respuesta_video)
+            return
+
+        if status_callback:
+            status_callback("transcribing")
+
+        texto = transcribe_clean_wav(wav_bytes, language="es-VE")
+        if not texto:
+            print(f"Intento {attempt + 1}: segmento sin palabras inteligibles tras filtrar ruido.")
+            if attempt < max_attempts - 1:
+                if status_callback:
+                    status_callback("listening")
+                continue
+            if video_queue:
+                video_queue.put(sin_respuesta_video)
+            return
+
+        print(f"Transcripción limpia obtenida: '{texto}'")
+        resultado = resolver_texto_transcrito(texto)
+        print(f"Resultado resuelto: {resultado}")
         if video_queue:
-            video_queue.put(ruta_video)
-        print(f"Ruta del video procesada: {ruta_video}")
+            video_queue.put(resultado)
+        return
