@@ -1,0 +1,33 @@
+QMainWindow {
+            background-color: #000000;  /* Fondo negro */
+            color: #FFFFFF;            /* Texto blanco */
+        }
+QPushButton {
+            background-color: transparent; /* Fondo gris oscuro para botones */
+            color: #FFFFFF;            /* Texto blanco */
+            font-size: 20px;           /* Tamaño de la fuente */
+            padding: 18px 16px;        /* Espaciado interno */
+            border: 2px solid #ffffff;              /* Sin bordes */
+            border-radius: 16px;       /* Bordes redondeados */ 
+        }
+QPushButton:hover {
+            background-color: #ffffff; /* Fondo más claro al pasar el mouse */
+            color: #000000; 
+            border-color: #000;
+        }
+QPushButton:pressed {
+            background-color: #555555; /* Fondo más claro al presionar */
+        }
+QPushButton:disabled {
+            background-color: rgba(0,0,0,.4); /* Fondo gris oscuro para estado inactivo */
+            color: #888888;            /* Texto gris claro para estado inactivo */
+        }
+QMessageBox{
+    background-color: #1B1B1B;
+    color: white; 
+    border: 2px solid #ffffff; 
+    border-radius: 16px;
+} 
+QMessageBox QLabel {
+    color: white; 
+}

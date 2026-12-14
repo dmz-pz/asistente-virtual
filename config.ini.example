@@ -1,0 +1,14 @@
+[database]
+# Tipo de base de datos usada (mysql o sqlite)
+db_type = sqlite
+
+[mysql]
+host = 127.0.0.1
+database = indio
+user = usuario_db
+password = cambiar_password
+charset = utf8
+port = 3306
+
+[sqlite]
+path = indio.db

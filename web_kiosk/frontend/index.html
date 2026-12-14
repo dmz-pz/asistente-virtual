@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Asistente Histórico y Cultural · Kiosco Interactivo</title>
+  <link rel="stylesheet" href="/static/css/kiosk.css" />
+</head>
+<body>
+  <!-- VISTA 1: SELECCIÓN DE PERSONAJE -->
+  <section id="view-selector" class="view active">
+    <header class="selector-header">
+      <span class="kiosk-badge">Kiosco Interactivo · Historia y Cultura</span>
+      <h1>¿Con quién deseas conversar hoy?</h1>
+      <p>Toca un personaje para iniciar tu experiencia interactiva por voz</p>
+    </header>
+
+    <div class="character-cards">
+      <button class="char-card char-guaicaipuro" data-character="guaicaipuro">
+        <div class="card-portrait-wrap">
+          <canvas id="preview-guaicaipuro" width="260" height="260"></canvas>
+        </div>
+        <div class="card-info">
+          <span class="char-era">Siglo XVI · Nación Teques</span>
+          <h2>Cacique Guaicaipuro</h2>
+          <p>Jefe de Jefes indígena, símbolo de resistencia y anfitrión histórico del Municipio Guaicaipuro y Los Teques.</p>
+          <span class="card-cta">Toca para conversar →</span>
+        </div>
+      </button>
+
+      <button class="char-card char-miranda" data-character="miranda">
+        <div class="card-portrait-wrap">
+          <canvas id="preview-miranda" width="260" height="260"></canvas>
+        </div>
+        <div class="card-info">
+          <span class="char-era">1750 – 1816 · El Precursor</span>
+          <h2>Francisco de Miranda</h2>
+          <p>Generalísimo, humanista universal y Precursor de la Independencia Americana y del estado Miranda.</p>
+          <span class="card-cta">Toca para conversar →</span>
+        </div>
+      </button>
+    </div>
+
+    <footer class="selector-footer">
+      <span id="health-indicator">Conectando con base de conocimiento...</span>
+      <a href="/admin" class="admin-link">Administrar Conocimiento</a>
+    </footer>
+  </section>
+
+  <!-- VISTA 2: ESCENARIO DE CONVERSACIÓN CON AVATAR 2D -->
+  <section id="view-stage" class="view">
+    <header class="stage-topbar">
+      <button id="btn-back" class="btn-ghost" title="Cambiar personaje">
+        ← Cambiar Personaje
+      </button>
+
+      <div class="active-char-meta">
+        <h2 id="stage-char-name">Cacique Guaicaipuro</h2>
+        <span id="stage-char-subtitle">Jefe de Jefes · Siglo XVI</span>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:10px;">
+        <button id="btn-style-toggle" class="btn-ghost" type="button" title="Alternar entre Retrato Original e Ilustrado 2D">
+          🎭 Estilo: Retrato Real
+        </button>
+        <div id="state-pill" class="state-pill state-idle">
+          <span class="state-dot"></span>
+          <span id="state-label">Listo para escucharte</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="stage-center">
+      <div class="avatar-container">
+        <canvas id="avatar-canvas" width="540" height="540"></canvas>
+      </div>
+
+      <!-- Sugerencias rápidas táctiles -->
+      <div class="quick-prompts" id="quick-prompts">
+        <button class="chip" data-prompt="Cuéntame tu biografía">¿Quién fuiste?</button>
+        <button class="chip" data-prompt="¿Cuáles son las parroquias del municipio Guaicaipuro?">Parroquias de Guaicaipuro</button>
+        <button class="chip" data-prompt="¿Quién es el alcalde del municipio Guaicaipuro?">Alcalde actual</button>
+        <button class="chip" data-prompt="¿Cuál es el árbol y la flor nacional de Venezuela?">Símbolos naturales</button>
+        <button class="chip" data-prompt="¿En cuánto está la tasa del dólar hoy?">Tasa del dólar BCV</button>
+      </div>
+    </main>
+
+    <footer class="stage-dock">
+      <div class="dialogue-box">
+        <div id="user-transcript" class="user-transcript hidden"></div>
+        <p id="assistant-subtitle" class="assistant-subtitle">
+          Toca el botón del micrófono y hazme tu pregunta sobre historia o cultura.
+        </p>
+      </div>
+
+      <div class="controls-row">
+        <button id="btn-mic" class="btn-mic" type="button">
+          <span class="mic-icon" id="mic-icon">🎙️</span>
+          <span id="mic-btn-text">Toca para hablar</span>
+        </button>
+
+        <button id="btn-stop-audio" class="btn-secondary hidden" type="button">
+          ⏹ Detener voz
+        </button>
+
+        <button id="btn-toggle-keyboard" class="btn-icon" type="button" title="Escribir pregunta por texto">
+          ⌨️
+        </button>
+      </div>
+
+      <form id="text-ask-form" class="text-ask-form hidden">
+        <input
+          id="text-ask-input"
+          type="text"
+          placeholder="Escribe una pregunta para probar sin micrófono..."
+          autocomplete="off"
+        />
+        <button type="submit" class="btn-send">Preguntar</button>
+      </form>
+    </footer>
+  </section>
+
+  <audio id="tts-player" crossorigin="anonymous"></audio>
+
+  <script src="/static/js/avatar_engine.js"></script>
+  <script src="/static/js/audio_vad.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

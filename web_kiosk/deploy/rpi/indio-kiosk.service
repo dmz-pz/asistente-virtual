@@ -1,0 +1,16 @@
+[Unit]
+Description=Asistente Virtual Historico Cultural Web Kiosk (FastAPI)
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/web_kiosk
+Environment="PYTHONUNBUFFERED=1"
+ExecStart=/home/pi/web_kiosk/.venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

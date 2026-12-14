@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panel de Conocimiento · Asistente Virtual</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #d97706;
+    }
+    * { box-sizing: border-box; font-family: "Segoe UI", system-ui, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+    a.back { color: #fbbf24; text-decoration: none; font-weight: 600; }
+    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 22px; align-items: start; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }
+    label { display: block; font-size: 0.86rem; color: var(--muted); margin: 10px 0 4px; }
+    input, select, textarea {
+      width: 100%; padding: 9px 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: #0b1120; color: #fff; font-size: 0.95rem;
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    .btn {
+      padding: 10px 16px; border-radius: 10px; border: none; cursor: pointer;
+      font-weight: 700; color: #fff; background: var(--accent); margin-top: 14px;
+    }
+    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+    .toolbar { display: flex; gap: 10px; margin-bottom: 14px; }
+    .entry {
+      border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+      margin-bottom: 10px; background: rgba(15, 23, 42, 0.55);
+    }
+    .entry-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .badge { font-size: 0.75rem; padding: 3px 9px; border-radius: 999px; background: #334155; color: #e2e8f0; }
+    .entry p { margin: 6px 0; font-size: 0.92rem; line-height: 1.45; color: #cbd5e1; }
+    .kws { font-size: 0.8rem; color: #fbbf24; }
+    .actions button { margin-left: 6px; padding: 5px 10px; font-size: 0.8rem; border-radius: 8px; cursor: pointer; border: 1px solid var(--border); background: #1e293b; color: #fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <a class="back" href="/">← Volver al Kiosco</a>
+      <h1 style="margin: 6px 0 0; font-size: 1.5rem;">Base de Conocimiento (Sin depender de videos .mp4)</h1>
+    </div>
+    <div>
+      <input id="admin-pin" type="password" placeholder="PIN Admin (por defecto: 1234)" value="1234" style="width: 220px;" />
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <h2 id="form-title" style="margin-top:0; font-size: 1.15rem;">Agregar / Editar Tema</h2>
+      <input type="hidden" id="edit-id" />
+
+      <label>Personaje que conoce este dato</label>
+      <select id="f-personaje">
+        <option value="ambos">Ambos (Guaicaipuro y Miranda)</option>
+        <option value="guaicaipuro">Solo Cacique Guaicaipuro</option>
+        <option value="miranda">Solo Francisco de Miranda</option>
+      </select>
+
+      <label>Categoría</label>
+      <input id="f-categoria" type="text" value="historia_cultura" />
+
+      <label>Título o Entidad (ej. Alcalde de Guaicaipuro)</label>
+      <input id="f-entidad" type="text" placeholder="Nombre del personaje, lugar o tema" required />
+
+      <label>Preguntas o palabras clave (separadas por coma)</label>
+      <input id="f-keywords" type="text" placeholder="quien es el alcalde, alcalde actual, los teques" />
+
+      <label>Información verificada (lo que responderá el avatar con voz)</label>
+      <textarea id="f-contenido" placeholder="Escribe la información clara y concisa..."></textarea>
+
+      <div style="display:flex; gap:8px;">
+        <button class="btn" id="btn-save" type="button">Guardar en SQLite</button>
+        <button class="btn btn-outline" id="btn-cancel" type="button">Limpiar</button>
+      </div>
+      <p id="status-msg" style="font-size:0.85rem; color:#10b981; margin-top:10px;"></p>
+    </section>
+
+    <section class="panel">
+      <div class="toolbar">
+        <input id="search-q" type="text" placeholder="Buscar tema, pregunta o contenido transcrito..." />
+        <select id="filter-char" style="width: 190px;">
+          <option value="todos">Todos los personajes</option>
+          <option value="guaicaipuro">Guaicaipuro</option>
+          <option value="miranda">Miranda</option>
+        </select>
+      </div>
+      <div id="entries-list">Cargando registros...</div>
+    </section>
+  </div>
+
+  <script>
+    const listEl = document.getElementById("entries-list");
+    const statusMsg = document.getElementById("status-msg");
+
+    async function loadEntries() {
+      const q = document.getElementById("search-q").value;
+      const p = document.getElementById("filter-char").value;
+      const url = `/api/knowledge?personaje=${encodeURIComponent(p)}&q=${encodeURIComponent(q)}`;
+      const resp = await fetch(url);
+      const data = await resp.json();
+      renderList(data.items || []);
+    }
+
+    function renderList(items) {
+      if (!items.length) {
+        listEl.innerHTML = "<p style='color:#94a3b8;'>No se encontraron registros.</p>";
+        return;
+      }
+      listEl.innerHTML = "";
+      items.forEach((item) => {
+        const div = document.createElement("div");
+        div.className = "entry";
+        const kws = (item.preguntas_clave || []).slice(0, 6).join(" · ");
+        div.innerHTML = `
+          <div class="entry-head">
+            <div>
+              <strong>${item.entidad}</strong>
+              <span class="badge">${item.personaje}</span>
+              <span class="badge">${item.fuente || "db"}</span>
+            </div>
+            <div class="actions">
+              <button data-act="edit">Editar</button>
+              <button data-act="del" style="color:#f87171;">Borrar</button>
+            </div>
+          </div>
+          <div class="kws">${kws}</div>
+          <p>${item.contenido}</p>
+        `;
+        div.querySelector('[data-act="edit"]').onclick = () => fillForm(item);
+        div.querySelector('[data-act="del"]').onclick = () => removeEntry(item.id, item.entidad);
+        listEl.appendChild(div);
+      });
+    }
+
+    function fillForm(item) {
+      document.getElementById("form-title").textContent = `Editando #${item.id}: ${item.entidad}`;
+      document.getElementById("edit-id").value = item.id;
+      document.getElementById("f-personaje").value = item.personaje;
+      document.getElementById("f-categoria").value = item.categoria;
+      document.getElementById("f-entidad").value = item.entidad;
+      document.getElementById("f-keywords").value = (item.preguntas_clave || []).join(", ");
+      document.getElementById("f-contenido").value = item.contenido;
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function clearForm() {
+      document.getElementById("form-title").textContent = "Agregar / Editar Tema";
+      document.getElementById("edit-id").value = "";
+      document.getElementById("f-entidad").value = "";
+      document.getElementById("f-keywords").value = "";
+      document.getElementById("f-contenido").value = "";
+    }
+
+    async function removeEntry(id, title) {
+      if (!confirm(`¿Seguro que deseas eliminar "${title}"?`)) return;
+      const pin = document.getElementById("admin-pin").value;
+      const resp = await fetch(`/api/knowledge/${id}`, {
+        method: "DELETE",
+        headers: { "X-Admin-Pin": pin },
+      });
+      if (resp.ok) {
+        loadEntries();
+      } else {
+        alert("Error eliminando registro (verifica el PIN de administrador).");
+      }
+    }
+
+    document.getElementById("btn-save").onclick = async () => {
+      const id = document.getElementById("edit-id").value;
+      const pin = document.getElementById("admin-pin").value;
+      const payload = {
+        personaje: document.getElementById("f-personaje").value,
+        categoria: document.getElementById("f-categoria").value.trim() || "historia_cultura",
+        entidad: document.getElementById("f-entidad").value.trim(),
+        preguntas_clave: document.getElementById("f-keywords").value.split(",").map((s) => s.trim()).filter(Boolean),
+        contenido: document.getElementById("f-contenido").value.trim(),
+      };
+      if (!payload.entidad || !payload.contenido) {
+        alert("Completa al menos el título y la información.");
+        return;
+      }
+      const url = id ? `/api/knowledge/${id}` : "/api/knowledge";
+      const method = id ? "PUT" : "POST";
+      const resp = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json", "X-Admin-Pin": pin },
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        statusMsg.textContent = "Guardado exitosamente.";
+        clearForm();
+        loadEntries();
+      } else {
+        alert("No se pudo guardar. Verifica el PIN de administrador.");
+      }
+    };
+
+    document.getElementById("btn-cancel").onclick = clearForm;
+    document.getElementById("search-q").oninput = loadEntries;
+    document.getElementById("filter-char").onchange = loadEntries;
+
+    loadEntries();
+  </script>
+</body>
+</html>

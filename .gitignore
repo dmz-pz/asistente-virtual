@@ -1,0 +1,40 @@
+# Entornos virtuales de Python
+.indio/
+.venv/
+venv/
+ENV/
+web_kiosk/.venv/
+
+# Archivos multimedia pesados (videos .mp4 locales respaldados)
+guaicaipuro/*.mp4
+miranda/*.mp4
+videos/*.mp4
+*.mp4
+
+# Caché de audios generados (TTS) y registros temporales
+web_kiosk/data/tts_cache/
+*.log
+app.log
+
+# Variables de entorno y credenciales sensibles
+.env
+web_kiosk/.env
+config.ini
+
+# Caché de Python y compilaciones PyInstaller
+__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+*.spec
+
+# Archivos temporales de SQLite WAL
+*.db-wal
+*.db-shm
+
+# Archivos temporales de sistema / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
